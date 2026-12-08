@@ -1,0 +1,418 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Image Encryption System</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+    <main class="container">
+
+        <header class="header">
+            <!-- <p class="eyebrow"></p> -->
+            <h1>Image Encryption System</h1>
+            <!-- <p class="subtitle">
+                Secure your image with Vernam XOR encryption.
+            </p> -->
+        </header>
+
+        <section class="control-panel">
+            <form id="image-form" enctype="multipart/form-data" class="form">
+
+                <label for="image" class="upload-box" id="drop-zone">
+                    <div class="upload-icon">↑</div>
+                    <h3>Upload Your Image</h3>
+                    <!-- <p>Drag and drop your image here, or click to browse</p> -->
+                    <span id="file-name"></span>
+                    <!-- PNG, JPG, JPEG or WEBP · Max 10 MB -->
+
+                    <img id="preview" src="" alt="Selected image preview">
+
+                    <input
+                        id="image"
+                        type="file"
+                        name="image"
+                        accept="image/png,image/jpeg,image/webp,image/gif,image/bmp"
+                    >
+                </label>
+
+                <div class="buttons">
+                    <button type="submit" value="encrypt" id="encrypt-button">
+                        Encrypt Image
+                    </button>
+
+                    <button type="submit" value="decrypt" class="secondary" id="decrypt-button" disabled>
+                        Decrypt Image
+                    </button>
+
+                    <button type="button" class="reset-button" id="reset-button">
+                        Reset
+                    </button>
+                </div>
+            </form>
+        </section>
+
+        <div id="error" class="error" role="alert" hidden></div>
+
+        <div id="loading" class="loading-panel" hidden>
+            <div class="spinner"></div>
+            <p id="loading-text">Processing image...</p>
+            <div class="loading-track"><span></span></div>
+        </div>
+
+        <section id="images" class="images" hidden>
+            <article class="image-card">
+                <h2>Original Image</h2>
+                <img id="original-result" alt="Original image">
+                <a id="download-original" class="download-btn" download="original.png">Download Original</a>
+            </article>
+
+            <article class="image-card">
+                <h2>Encrypted Image</h2>
+                <img id="encrypted-result" alt="Encrypted image">
+                <a id="download-encrypted" class="download-btn" download="encrypted.png">Download Encrypted</a>
+            </article>
+
+            <article class="image-card restored" id="decrypted-card" hidden>
+                <h2>Decrypted Image</h2>
+                <img id="decrypted-result" alt="Decrypted image">
+                <a id="download-decrypted" class="download-btn" download="decrypted.png">Download Decrypted</a>
+            </article>
+        </section>
+
+        <section id="image-info-panel" class="info-panel" hidden>
+            <div class="section-heading">
+                <p class="eyebrow">IMAGE DETAILS</p>
+                <h2>Image Information</h2>
+            </div>
+
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <span>Dimensions</span>
+                    <strong id="image-dimensions">-</strong>
+                </div>
+                <div class="stat-card">
+                    <span>Original Format</span>
+                    <strong id="image-format">-</strong>
+                </div>
+                <div class="stat-card">
+                    <span>Original File Size</span>
+                    <strong id="original-size">-</strong>
+                </div>
+                <div class="stat-card">
+                    <span>Encrypted File Size</span>
+                    <strong id="encrypted-size">-</strong>
+                </div>
+                <div class="stat-card">
+                    <span>Bytes Processed</span>
+                    <strong id="bytes-processed">-</strong>
+                </div>
+                <div class="stat-card">
+                    <span>Key Size</span>
+                    <strong id="key-size">-</strong>
+                </div>
+            </div>
+        </section>
+
+        <section id="timing-panel" class="info-panel" hidden>
+            <div class="section-heading">
+                <p class="eyebrow">PERFORMANCE</p>
+                <h2>Operation Time</h2>
+            </div>
+
+            <div class="stats-grid timing-grid">
+                <div class="stat-card">
+                    <span>Encryption Time</span>
+                    <strong id="encryption-time">-</strong>
+                </div>
+                <div class="stat-card">
+                    <span>Decryption Time</span>
+                    <strong id="decryption-time">Not started</strong>
+                </div>
+            </div>
+        </section>
+
+        <!-- <footer>
+            Educational demonstration of Vernam XOR image encryption.
+        </footer> -->
+    </main>
+
+    <script>
+        const form = document.getElementById("image-form");
+        const imageInput = document.getElementById("image");
+        const dropZone = document.getElementById("drop-zone");
+        const fileName = document.getElementById("file-name");
+        const preview = document.getElementById("preview");
+
+        const errorBox = document.getElementById("error");
+        const loading = document.getElementById("loading");
+        const loadingText = document.getElementById("loading-text");
+        const images = document.getElementById("images");
+
+        const originalResult = document.getElementById("original-result");
+        const encryptedResult = document.getElementById("encrypted-result");
+        const decryptedResult = document.getElementById("decrypted-result");
+        const decryptedCard = document.getElementById("decrypted-card");
+
+        const buttons = form.querySelectorAll("button[type='submit']");
+        const decryptButton = document.getElementById("decrypt-button");
+        const resetButton = document.getElementById("reset-button");
+
+        const downloadOriginal = document.getElementById("download-original");
+        const downloadEncrypted = document.getElementById("download-encrypted");
+        const downloadDecrypted = document.getElementById("download-decrypted");
+
+        let canDecrypt = false;
+        let previewUrl = null;
+
+        function formatBytes(bytes) {
+            if (bytes === 0) return "0 Bytes";
+
+            const units = ["Bytes", "KB", "MB", "GB"];
+            const index = Math.floor(Math.log(bytes) / Math.log(1024));
+            const value = bytes / Math.pow(1024, index);
+
+            return value.toFixed(index === 0 ? 0 : 2) + " " + units[index];
+        }
+
+        function clearResults() {
+            images.hidden = true;
+            decryptedCard.hidden = true;
+            document.getElementById("image-info-panel").hidden = true;
+            document.getElementById("timing-panel").hidden = true;
+
+            originalResult.removeAttribute("src");
+            encryptedResult.removeAttribute("src");
+            decryptedResult.removeAttribute("src");
+
+            downloadOriginal.removeAttribute("href");
+            downloadEncrypted.removeAttribute("href");
+            downloadDecrypted.removeAttribute("href");
+        }
+
+        async function resetServerState() {
+            const response = await fetch("/reset-encryption", {
+                method: "POST"
+            });
+
+            if (!response.ok) {
+                throw new Error("Could not reset the previous image.");
+            }
+        }
+
+        imageInput.addEventListener("change", async function () {
+            if (!this.files.length) return;
+
+            const file = this.files[0];
+
+            if (!file.type.startsWith("image/")) {
+                errorBox.textContent = "Please select a valid image file.";
+                errorBox.hidden = false;
+                imageInput.value = "";
+                return;
+            }
+
+            if (previewUrl) {
+                URL.revokeObjectURL(previewUrl);
+            }
+
+            previewUrl = URL.createObjectURL(file);
+            preview.src = previewUrl;
+            preview.style.display = "block";
+            fileName.textContent = file.name;
+
+            errorBox.hidden = true;
+            clearResults();
+
+            canDecrypt = false;
+            decryptButton.disabled = true;
+
+            try {
+                await resetServerState();
+            } catch (error) {
+                errorBox.textContent = error.message;
+                errorBox.hidden = false;
+            }
+        });
+
+        // Drag and drop support
+        ["dragenter", "dragover"].forEach(eventName => {
+            dropZone.addEventListener(eventName, event => {
+                event.preventDefault();
+                dropZone.classList.add("drag-over");
+            });
+        });
+
+        ["dragleave", "drop"].forEach(eventName => {
+            dropZone.addEventListener(eventName, event => {
+                event.preventDefault();
+                dropZone.classList.remove("drag-over");
+            });
+        });
+
+        dropZone.addEventListener("drop", event => {
+            const files = event.dataTransfer.files;
+
+            if (files.length) {
+                imageInput.files = files;
+                imageInput.dispatchEvent(new Event("change"));
+            }
+        });
+
+        // Encrypt and decrypt
+        form.addEventListener("submit", async function (event) {
+            event.preventDefault();
+
+            const action = event.submitter.value;
+
+            if (action === "encrypt" && !imageInput.files.length) {
+                errorBox.textContent = "Please choose an image first.";
+                errorBox.hidden = false;
+                return;
+            }
+
+            if (action === "decrypt" && !canDecrypt) {
+                errorBox.textContent = "Please encrypt an image first.";
+                errorBox.hidden = false;
+                return;
+            }
+
+            const formData = new FormData(form);
+            formData.set("action", action);
+
+            errorBox.hidden = true;
+            loading.hidden = false;
+            loadingText.textContent =
+                action === "encrypt" ? "Encrypting your image..." : "Decrypting your image...";
+
+            buttons.forEach(button => button.disabled = true);
+            resetButton.disabled = true;
+
+            try {
+                const response = await fetch("/", {
+                    method: "POST",
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.error || "Something went wrong.");
+                }
+
+                const cache = "?v=" + data.cache_id;
+
+                if (data.original_url) {
+                    originalResult.src = data.original_url + cache;
+                    downloadOriginal.href = data.original_url + cache;
+                }
+
+                if (data.encrypted_url) {
+                    encryptedResult.src = data.encrypted_url + cache;
+                    downloadEncrypted.href = data.encrypted_url + cache;
+                }
+
+                if (data.decrypted_url) {
+                    decryptedResult.src = data.decrypted_url + cache;
+                    downloadDecrypted.href = data.decrypted_url + cache;
+                    decryptedCard.hidden = false;
+                } else {
+                    decryptedCard.hidden = true;
+                }
+
+                images.hidden = false;
+
+                if (action === "encrypt") {
+                    const info = data.image_info;
+                    const stats = data.statistics;
+
+                    document.getElementById("image-dimensions").textContent =
+                        `${info.width} × ${info.height}`;
+
+                    document.getElementById("image-format").textContent =
+                        info.format;
+
+                    document.getElementById("original-size").textContent =
+                        formatBytes(stats.original_size);
+
+                    document.getElementById("encrypted-size").textContent =
+                        formatBytes(stats.encrypted_size);
+
+                    document.getElementById("bytes-processed").textContent =
+                        stats.bytes_processed.toLocaleString();
+
+                    document.getElementById("key-size").textContent =
+                        formatBytes(stats.key_size);
+
+                    document.getElementById("encryption-time").textContent =
+                        stats.encryption_time_ms.toFixed(3) + " ms";
+
+                    document.getElementById("decryption-time").textContent =
+                        "Not started";
+
+                    document.getElementById("image-info-panel").hidden = false;
+                    document.getElementById("timing-panel").hidden = false;
+
+                    canDecrypt = true;
+                }
+
+                if (action === "decrypt") {
+                    const stats = data.statistics;
+
+                    document.getElementById("decryption-time").textContent =
+                        stats.decryption_time_ms.toFixed(3) + " ms";
+
+                    document.getElementById("bytes-processed").textContent =
+                        stats.bytes_processed.toLocaleString();
+
+                    canDecrypt = false;
+                }
+
+            } catch (error) {
+                errorBox.textContent = error.message;
+                errorBox.hidden = false;
+            } finally {
+                loading.hidden = true;
+                buttons.forEach(button => button.disabled = false);
+                decryptButton.disabled = !canDecrypt;
+                resetButton.disabled = false;
+            }
+        });
+
+        // Reset the complete interface and saved temporary files
+        resetButton.addEventListener("click", async function () {
+            resetButton.disabled = true;
+
+            try {
+                await resetServerState();
+
+                form.reset();
+
+                if (previewUrl) {
+                    URL.revokeObjectURL(previewUrl);
+                    previewUrl = null;
+                }
+
+                preview.removeAttribute("src");
+                preview.style.display = "none";
+                fileName.textContent = "PNG, JPG, JPEG or WEBP · Max 10 MB";
+
+                clearResults();
+
+                errorBox.hidden = true;
+                canDecrypt = false;
+                decryptButton.disabled = true;
+
+            } catch (error) {
+                errorBox.textContent = error.message;
+                errorBox.hidden = false;
+            } finally {
+                resetButton.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>
